@@ -7,6 +7,52 @@ const GAME_HEIGHT = 540;
 let lastTime = 0;
 let elapsed = 0;
 
+// Crystal payload: position, movement, and collision variables
+const crystal = {
+  x: GAME_WIDTH / 2,
+  y: 235,
+  vx: 0,
+  vy: 0,
+  radius: 16,
+  speed: 220,
+  damping: 0.9,
+  angle: 0,
+  pulsePhase: 0,
+  isColliding: false,
+};
+
+// Player control state & indicator variables
+const controls = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
+  tiltAngle: 0,
+  maxTilt: 0.45,
+};
+
+// Stone platform colliders matching drawStonePlatforms()
+const platformColliders = [
+  { x: 0, y: 500, w: GAME_WIDTH, h: 40 },
+  { x: 160, y: 390, w: 180, h: 16 },
+  { x: 620, y: 390, w: 180, h: 16 },
+  { x: 380, y: 330, w: 200, h: 18 },
+];
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") controls.left = true;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") controls.right = true;
+  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") controls.up = true;
+  if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") controls.down = true;
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") controls.left = false;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") controls.right = false;
+  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") controls.up = false;
+  if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") controls.down = false;
+});
+
 // Precomputed dust motes for subtle oculus sunbeam atmosphere
 const dustMotes = Array.from({ length: 28 }, (_, i) => ({
   x: 340 + ((i * 73) % 280),
@@ -349,8 +395,186 @@ function drawAtmosphere() {
   });
 }
 
+function drawCrystal() {
+  const pulse = 0.85 + Math.sin(crystal.pulsePhase) * 0.15;
+  const glowRadius = crystal.radius * 2.6 * pulse;
+
+  ctx.save();
+  ctx.translate(crystal.x, crystal.y);
+
+  // Outer radial glow
+  const glowGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowRadius);
+  glowGrad.addColorStop(0, "rgba(120, 235, 255, 0.75)");
+  glowGrad.addColorStop(0.45, "rgba(64, 180, 255, 0.28)");
+  glowGrad.addColorStop(1, "rgba(64, 180, 255, 0)");
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(crystal.angle);
+
+  // Main faceted crystal body
+  ctx.beginPath();
+  ctx.moveTo(0, -crystal.radius * 1.25);
+  ctx.lineTo(crystal.radius * 0.85, -crystal.radius * 0.25);
+  ctx.lineTo(crystal.radius * 0.65, crystal.radius * 0.85);
+  ctx.lineTo(0, crystal.radius * 1.2);
+  ctx.lineTo(-crystal.radius * 0.65, crystal.radius * 0.85);
+  ctx.lineTo(-crystal.radius * 0.85, -crystal.radius * 0.25);
+  ctx.closePath();
+
+  const bodyGrad = ctx.createLinearGradient(-12, -18, 14, 18);
+  bodyGrad.addColorStop(0, "#d8f9ff");
+  bodyGrad.addColorStop(0.5, "#4fd3ff");
+  bodyGrad.addColorStop(1, "#1e6fa8");
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  ctx.strokeStyle = crystal.isColliding ? "#ffd166" : "#b8f4ff";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Inner facet highlights
+  ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.beginPath();
+  ctx.moveTo(0, -crystal.radius * 1.25);
+  ctx.lineTo(crystal.radius * 0.35, -crystal.radius * 0.2);
+  ctx.lineTo(0, crystal.radius * 0.45);
+  ctx.lineTo(-crystal.radius * 0.35, -crystal.radius * 0.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawControlIndicator() {
+  const ix = 92;
+  const iy = GAME_HEIGHT - 56;
+  const radius = 32;
+
+  ctx.save();
+  ctx.translate(ix, iy);
+
+  // Brass inclinometer dial housing
+  ctx.fillStyle = "rgba(25, 19, 15, 0.82)";
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "#c99b66";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Tilting horizon bar
+  ctx.save();
+  ctx.rotate(controls.tiltAngle);
+  ctx.strokeStyle = "#e6c15a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-22, 0);
+  ctx.lineTo(22, 0);
+  ctx.stroke();
+
+  ctx.fillStyle = "#4fd3ff";
+  ctx.beginPath();
+  ctx.arc(0, 0, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Active directional input indicators
+  const dirs = [
+    { active: controls.up, x: 0, y: -radius + 7 },
+    { active: controls.down, x: 0, y: radius - 7 },
+    { active: controls.left, x: -radius + 7, y: 0 },
+    { active: controls.right, x: radius - 7, y: 0 },
+  ];
+  dirs.forEach((d) => {
+    ctx.fillStyle = d.active ? "#4fd3ff" : "rgba(201, 155, 102, 0.35)";
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Label
+  ctx.fillStyle = "#d8cbb8";
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("WASD / Arrows", radius + 12, -4);
+  ctx.fillStyle = crystal.isColliding ? "#ffd166" : "#8fd8ff";
+  ctx.fillText(crystal.isColliding ? "Contact" : "Crystal Active", radius + 12, 12);
+
+  ctx.restore();
+}
+
 function update(dt) {
   elapsed += dt;
+  crystal.pulsePhase += dt * 4;
+
+  // Movement from player input
+  let ax = 0;
+  let ay = 0;
+  if (controls.left) ax -= 1;
+  if (controls.right) ax += 1;
+  if (controls.up) ay -= 1;
+  if (controls.down) ay += 1;
+
+  crystal.vx = (crystal.vx + ax * crystal.speed * dt * 4) * crystal.damping;
+  crystal.vy = (crystal.vy + ay * crystal.speed * dt * 4) * crystal.damping;
+
+  crystal.x += crystal.vx * dt;
+  crystal.y += crystal.vy * dt;
+
+  // Smooth tilt indicator & crystal rotation
+  const targetTilt = ax * controls.maxTilt;
+  controls.tiltAngle += (targetTilt - controls.tiltAngle) * Math.min(1, dt * 10);
+  crystal.angle = controls.tiltAngle * 0.6;
+
+  // Canvas boundary collision
+  crystal.isColliding = false;
+  const pad = crystal.radius;
+  if (crystal.x < pad) {
+    crystal.x = pad;
+    crystal.vx = 0;
+    crystal.isColliding = true;
+  } else if (crystal.x > GAME_WIDTH - pad) {
+    crystal.x = GAME_WIDTH - pad;
+    crystal.vx = 0;
+    crystal.isColliding = true;
+  }
+  if (crystal.y < pad) {
+    crystal.y = pad;
+    crystal.vy = 0;
+    crystal.isColliding = true;
+  } else if (crystal.y > GAME_HEIGHT - pad) {
+    crystal.y = GAME_HEIGHT - pad;
+    crystal.vy = 0;
+    crystal.isColliding = true;
+  }
+
+  // Stone platform collision
+  for (const p of platformColliders) {
+    const closestX = Math.max(p.x, Math.min(crystal.x, p.x + p.w));
+    const closestY = Math.max(p.y, Math.min(crystal.y, p.y + p.h));
+    const dx = crystal.x - closestX;
+    const dy = crystal.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < crystal.radius * crystal.radius) {
+      crystal.isColliding = true;
+      const dist = Math.sqrt(distSq) || 0.001;
+      const overlap = crystal.radius - dist;
+      crystal.x += (dx / dist) * overlap;
+      crystal.y += (dy / dist) * overlap;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        crystal.vy = 0;
+      } else {
+        crystal.vx = 0;
+      }
+    }
+  }
 }
 
 function render() {
@@ -363,6 +587,8 @@ function render() {
   drawStonePlatforms();
   drawScaffolding();
   drawAtmosphere();
+  drawCrystal();
+  drawControlIndicator();
 }
 
 function gameLoop(timestamp) {
