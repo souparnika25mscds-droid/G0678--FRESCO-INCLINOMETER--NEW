@@ -7,18 +7,21 @@ const GAME_HEIGHT = 540;
 let lastTime = 0;
 let elapsed = 0;
 
-// Crystal payload: position, movement, and collision variables
+// Crystal payload: position, movement, physics, and collision variables
 const crystal = {
   x: GAME_WIDTH / 2,
   y: 235,
   vx: 0,
   vy: 0,
   radius: 16,
-  speed: 220,
-  damping: 0.9,
+  gravity: 680,
+  friction: 0.985,
+  airDrag: 0.996,
+  restitution: 0.25,
   angle: 0,
   pulsePhase: 0,
   isColliding: false,
+  onBeam: false,
 };
 
 // Inclinometer balance beam state
@@ -607,16 +610,10 @@ function update(dt) {
     beam.angle += (beam.targetAngle - beam.angle) * Math.min(1, dt * 10);
   }
 
-  // Movement from player input + beam slope
-  let ax = 0;
-  let ay = 0;
-  if (controls.left) ax -= 1;
-  if (controls.right) ax += 1;
-  if (controls.up) ay -= 1;
-  if (controls.down) ay += 1;
-
-  crystal.vx = (crystal.vx + ax * crystal.speed * dt * 4) * crystal.damping;
-  crystal.vy = (crystal.vy + ay * crystal.speed * dt * 4) * crystal.damping;
+  // Apply gravity & air drag
+  crystal.vy += crystal.gravity * dt;
+  crystal.vx *= crystal.airDrag;
+  crystal.vy *= crystal.airDrag;
 
   crystal.x += crystal.vx * dt;
   crystal.y += crystal.vy * dt;
@@ -625,25 +622,27 @@ function update(dt) {
   controls.tiltAngle = beam.angle;
   crystal.angle = beam.angle * 0.6;
 
-  // Canvas boundary collision
+  // Safe canvas boundary collision
   crystal.isColliding = false;
+  crystal.onBeam = false;
   const pad = crystal.radius;
   if (crystal.x < pad) {
     crystal.x = pad;
-    crystal.vx = 0;
+    crystal.vx = Math.abs(crystal.vx) * crystal.restitution;
     crystal.isColliding = true;
   } else if (crystal.x > GAME_WIDTH - pad) {
     crystal.x = GAME_WIDTH - pad;
-    crystal.vx = 0;
+    crystal.vx = -Math.abs(crystal.vx) * crystal.restitution;
     crystal.isColliding = true;
   }
   if (crystal.y < pad) {
     crystal.y = pad;
-    crystal.vy = 0;
+    crystal.vy = Math.abs(crystal.vy) * crystal.restitution;
     crystal.isColliding = true;
   } else if (crystal.y > GAME_HEIGHT - pad) {
     crystal.y = GAME_HEIGHT - pad;
-    crystal.vy = 0;
+    crystal.vy = -Math.abs(crystal.vy) * crystal.restitution;
+    crystal.vx *= crystal.friction;
     crystal.isColliding = true;
   }
 
@@ -659,16 +658,20 @@ function update(dt) {
       crystal.isColliding = true;
       const dist = Math.sqrt(distSq) || 0.001;
       const overlap = crystal.radius - dist;
-      crystal.x += (dx / dist) * overlap;
-      crystal.y += (dy / dist) * overlap;
-      if (Math.abs(dy) > Math.abs(dx)) {
-        crystal.vy = 0;
-      } else {
-        crystal.vx = 0;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      crystal.x += nx * overlap;
+      crystal.y += ny * overlap;
+
+      const vn = crystal.vx * nx + crystal.vy * ny;
+      if (vn < 0) {
+        crystal.vx -= (1 + crystal.restitution) * vn * nx;
+        crystal.vy -= (1 + crystal.restitution) * vn * ny;
       }
+      crystal.vx *= crystal.friction;
     }
   }
-  // Balance beam collision (crystal rests/slides on rotated beam)
+  // Balance beam collision (crystal slides with gravity, acceleration, and friction)
   const relX = crystal.x - beam.x;
   const relY = crystal.y - beam.y;
   const cosA = Math.cos(-beam.angle);
@@ -684,14 +687,30 @@ function update(dt) {
     Math.abs(localY) < halfThick + crystal.radius
   ) {
     crystal.isColliding = true;
+    crystal.onBeam = true;
     const sign = localY >= 0 ? 1 : -1;
     const pushedLocalY = sign * (halfThick + crystal.radius);
     const invCos = Math.cos(beam.angle);
     const invSin = Math.sin(beam.angle);
     crystal.x = beam.x + (localX * invCos - pushedLocalY * invSin);
     crystal.y = beam.y + (localX * invSin + pushedLocalY * invCos);
-    crystal.vx += Math.sin(beam.angle) * 260 * dt;
-    crystal.vy = 0;
+
+    // Project velocity onto beam tangent & normal
+    const tx = invCos;
+    const ty = invSin;
+    const nx = -invSin * sign;
+    const ny = invCos * sign;
+
+    let vt = crystal.vx * tx + crystal.vy * ty;
+    const vn = crystal.vx * nx + crystal.vy * ny;
+
+    // Tangential acceleration from gravity along the tilted beam + friction
+    vt += crystal.gravity * Math.sin(beam.angle) * dt;
+    vt *= crystal.friction;
+
+    const newVn = vn < 0 ? -vn * crystal.restitution : vn;
+    crystal.vx = vt * tx + newVn * nx;
+    crystal.vy = vt * ty + newVn * ny;
   }
 }
 
