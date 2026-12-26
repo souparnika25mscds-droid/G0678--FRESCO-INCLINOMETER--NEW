@@ -7,7 +7,54 @@ const GAME_HEIGHT = 540;
 let lastTime = 0;
 let elapsed = 0;
 
-// Level 1 configuration
+// Level definitions (Level 1 & Level 2)
+const levels = {
+  1: {
+    id: 1,
+    name: "The First Balance",
+    crystalStart: { x: GAME_WIDTH / 2 - 40, y: 265 },
+    activeBeam: 1,
+    platforms: [
+      { x1: 120, y1: 165, x2: 260, y2: 165, thickness: 14, dryTime: 999, remaining: 999, state: "wet", permanent: true },
+      { x1: 260, y1: 165, x2: 680, y2: 245, thickness: 14, dryTime: 28, remaining: 28, state: "wet" },
+      { x1: 680, y1: 245, x2: 810, y2: 245, thickness: 14, dryTime: 30, remaining: 30, state: "wet" },
+      { x1: 700, y1: 270, x2: 240, y2: 350, thickness: 14, dryTime: 26, remaining: 26, state: "wet" },
+      { x1: 130, y1: 350, x2: 240, y2: 350, thickness: 14, dryTime: 28, remaining: 28, state: "wet" },
+      { x1: 240, y1: 375, x2: 640, y2: 455, thickness: 14, dryTime: 32, remaining: 32, state: "wet" },
+      { x1: 640, y1: 455, x2: 820, y2: 455, thickness: 16, dryTime: 999, remaining: 999, state: "wet", permanent: true },
+    ],
+    checkpoints: [
+      { id: 1, x: 745, y: 225, radius: 18, reached: false },
+      { id: 2, x: 185, y: 330, radius: 18, reached: false },
+    ],
+    destination: { x: 740, y: 432, radius: 24, reached: false },
+  },
+  2: {
+    id: 2,
+    name: "Drying Plaster",
+    crystalStart: { x: 155, y: 120 },
+    activeBeam: 0,
+    platforms: [
+      { x1: 90, y1: 145, x2: 210, y2: 145, thickness: 14, dryTime: 999, remaining: 999, state: "wet", permanent: true },
+      { x1: 210, y1: 145, x2: 760, y2: 205, thickness: 14, dryTime: 16, remaining: 16, state: "wet" },
+      { x1: 760, y1: 205, x2: 870, y2: 205, thickness: 14, dryTime: 18, remaining: 18, state: "wet" },
+      { x1: 780, y1: 230, x2: 180, y2: 295, thickness: 14, dryTime: 15, remaining: 15, state: "wet" },
+      { x1: 90, y1: 295, x2: 180, y2: 295, thickness: 14, dryTime: 17, remaining: 17, state: "wet" },
+      { x1: 180, y1: 320, x2: 750, y2: 390, thickness: 14, dryTime: 16, remaining: 16, state: "wet" },
+      { x1: 750, y1: 390, x2: 860, y2: 390, thickness: 14, dryTime: 18, remaining: 18, state: "wet" },
+      { x1: 750, y1: 415, x2: 320, y2: 468, thickness: 14, dryTime: 18, remaining: 18, state: "wet" },
+      { x1: 160, y1: 468, x2: 320, y2: 468, thickness: 16, dryTime: 999, remaining: 999, state: "wet", permanent: true },
+    ],
+    checkpoints: [
+      { id: 1, x: 815, y: 185, radius: 18, reached: false },
+      { id: 2, x: 135, y: 275, radius: 18, reached: false },
+      { id: 3, x: 805, y: 370, radius: 18, reached: false },
+    ],
+    destination: { x: 230, y: 445, radius: 24, reached: false },
+  },
+};
+
+// Active level state
 const currentLevel = {
   id: 1,
   name: "The First Balance",
@@ -64,29 +111,13 @@ const controls = {
 };
 
 // Connected steep switchback stone platforms with drying lime plaster timers
-const switchbackPlatforms = [
-  { x1: 120, y1: 165, x2: 260, y2: 165, thickness: 14, dryTime: 999, remaining: 999, state: "wet", permanent: true },
-  { x1: 260, y1: 165, x2: 680, y2: 245, thickness: 14, dryTime: 22, remaining: 22, state: "wet" },
-  { x1: 680, y1: 245, x2: 810, y2: 245, thickness: 14, dryTime: 26, remaining: 26, state: "wet" },
-  { x1: 700, y1: 270, x2: 240, y2: 350, thickness: 14, dryTime: 20, remaining: 20, state: "wet" },
-  { x1: 130, y1: 350, x2: 240, y2: 350, thickness: 14, dryTime: 24, remaining: 24, state: "wet" },
-  { x1: 240, y1: 375, x2: 640, y2: 455, thickness: 14, dryTime: 28, remaining: 28, state: "wet" },
-  { x1: 640, y1: 455, x2: 820, y2: 455, thickness: 16, dryTime: 999, remaining: 999, state: "wet", permanent: true },
-];
+let switchbackPlatforms = levels[1].platforms.map((p) => ({ ...p }));
 
 // Checkpoints along the switchback path
-const checkpoints = [
-  { id: 1, x: 745, y: 225, radius: 18, reached: false },
-  { id: 2, x: 185, y: 330, radius: 18, reached: false },
-];
+let checkpoints = levels[1].checkpoints.map((cp) => ({ ...cp }));
 
 // Destination indicator at the end of the switchback path
-const destination = {
-  x: 740,
-  y: 432,
-  radius: 24,
-  reached: false,
-};
+let destination = { ...levels[1].destination };
 
 // Ground floor collider
 const platformColliders = [
@@ -110,34 +141,37 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     activeBeamIndex = (activeBeamIndex + 1) % beams.length;
   } else if (e.key === "r" || e.key === "R") {
-    resetLevel1();
+    loadLevel(currentLevel.id);
+  } else if ((e.key === "n" || e.key === "N") && currentLevel.completed && levels[currentLevel.id + 1]) {
+    loadLevel(currentLevel.id + 1);
   }
 });
 
-function resetLevel1() {
-  crystal.x = GAME_WIDTH / 2 - 40;
-  crystal.y = 265;
+function loadLevel(levelId) {
+  const lvl = levels[levelId] || levels[1];
+  currentLevel.id = lvl.id;
+  currentLevel.name = lvl.name;
+  currentLevel.completed = false;
+  currentLevel.score = 0;
+  currentLevel.timer = 0;
+  currentLevel.stability = 100;
+
+  crystal.x = lvl.crystalStart.x;
+  crystal.y = lvl.crystalStart.y;
   crystal.vx = 0;
   crystal.vy = 0;
+
   beams.forEach((b) => {
     b.angle = 0;
     b.targetAngle = 0;
     b.mouseActive = false;
     b.stability = 100;
   });
-  activeBeamIndex = 1;
-  destination.reached = false;
-  currentLevel.completed = false;
-  currentLevel.score = 0;
-  currentLevel.timer = 0;
-  currentLevel.stability = 100;
-  checkpoints.forEach((cp) => {
-    cp.reached = false;
-  });
-  switchbackPlatforms.forEach((seg) => {
-    seg.remaining = seg.dryTime;
-    seg.state = "wet";
-  });
+  activeBeamIndex = lvl.activeBeam;
+
+  switchbackPlatforms = lvl.platforms.map((p) => ({ ...p }));
+  checkpoints = lvl.checkpoints.map((cp) => ({ ...cp }));
+  destination = { ...lvl.destination };
 }
 
 window.addEventListener("keyup", (e) => {
@@ -924,8 +958,9 @@ function drawLevelHUD() {
 
     ctx.fillStyle = "#d8f9ff";
     ctx.font = "12px system-ui, -apple-system, sans-serif";
+    const nextHint = levels[currentLevel.id + 1] ? "Press N for Level 2  •  R to Replay" : "All Levels Complete!  •  R to Replay";
     ctx.fillText(
-      `Score: ${currentLevel.score}  •  Time: ${mins}:${secs}  •  Press R to Replay`,
+      `Score: ${currentLevel.score}  •  Time: ${mins}:${secs}  •  ${nextHint}`,
       GAME_WIDTH / 2,
       64
     );
