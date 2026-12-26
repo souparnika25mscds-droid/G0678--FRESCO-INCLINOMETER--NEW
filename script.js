@@ -100,6 +100,18 @@ const nodes = [
 let selectedNodeIndex = 2;
 const BALANCE_THRESHOLD = 0.08;
 
+// Rapid inclinometer repositioning challenge state
+const repositionChallenge = {
+  active: false,
+  nodeIndex: 0,
+  timeLeft: 0,
+  maxTime: 6.5,
+  cooldown: 4.0,
+  streak: 0,
+  feedbackText: "",
+  feedbackTimer: 0,
+};
+
 // Player control state & indicator variables
 const controls = {
   left: false,
@@ -172,6 +184,12 @@ function loadLevel(levelId) {
   switchbackPlatforms = lvl.platforms.map((p) => ({ ...p }));
   checkpoints = lvl.checkpoints.map((cp) => ({ ...cp }));
   destination = { ...lvl.destination };
+
+  repositionChallenge.active = false;
+  repositionChallenge.cooldown = 3.5;
+  repositionChallenge.streak = 0;
+  repositionChallenge.feedbackText = "";
+  repositionChallenge.feedbackTimer = 0;
 }
 
 window.addEventListener("keyup", (e) => {
@@ -708,6 +726,21 @@ function drawInclinometerNodes() {
       ctx.stroke();
     }
 
+    // Rapid repositioning warning ring
+    if (repositionChallenge.active && repositionChallenge.nodeIndex === idx) {
+      const warnPulse = 0.4 + Math.abs(Math.sin(elapsed * 9)) * 0.6;
+      ctx.strokeStyle = `rgba(255, 110, 80, ${warnPulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, node.radius + 11, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffd166";
+      ctx.fillText(`ADJUST ${repositionChallenge.timeLeft.toFixed(1)}s!`, 0, -node.radius - 12);
+    }
+
     // Plaster-mosaic outer ring
     ctx.fillStyle = "#d9c6a5";
     ctx.beginPath();
@@ -943,6 +976,36 @@ function drawLevelHUD() {
   ctx.fillStyle = stabColor;
   ctx.fillRect(rx + 88, 64, (146 * stab) / 100, 9);
 
+  // Rapid repositioning challenge warning & reward banner
+  if (repositionChallenge.active) {
+    const targetNode = nodes[repositionChallenge.nodeIndex];
+    ctx.fillStyle = "rgba(65, 22, 18, 0.88)";
+    ctx.fillRect(GAME_WIDTH / 2 - 155, 14, 310, 28);
+    ctx.strokeStyle = "#ff7b6b";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(GAME_WIDTH / 2 - 155, 14, 310, 28);
+
+    ctx.fillStyle = "#ffd166";
+    ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `REPOSITION NODE ${targetNode.id} (${targetNode.name}): ${repositionChallenge.timeLeft.toFixed(1)}s`,
+      GAME_WIDTH / 2,
+      32
+    );
+  } else if (repositionChallenge.feedbackTimer > 0) {
+    ctx.fillStyle = "rgba(20, 42, 32, 0.88)";
+    ctx.fillRect(GAME_WIDTH / 2 - 140, 14, 280, 28);
+    ctx.strokeStyle = "#5ce6a0";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(GAME_WIDTH / 2 - 140, 14, 280, 28);
+
+    ctx.fillStyle = "#5ce6a0";
+    ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(repositionChallenge.feedbackText, GAME_WIDTH / 2, 32);
+  }
+
   // Level complete message banner
   if (currentLevel.completed) {
     ctx.fillStyle = "rgba(20, 38, 28, 0.92)";
@@ -1046,6 +1109,41 @@ function update(dt) {
         seg.state = "wet";
       }
     });
+
+    // Update rapid inclinometer repositioning challenge
+    if (repositionChallenge.feedbackTimer > 0) {
+      repositionChallenge.feedbackTimer = Math.max(0, repositionChallenge.feedbackTimer - dt);
+    }
+    if (repositionChallenge.active) {
+      repositionChallenge.timeLeft -= dt;
+      const targetNode = nodes[repositionChallenge.nodeIndex];
+      if (Math.abs(targetNode.tilt) <= BALANCE_THRESHOLD) {
+        const bonus = 150 + Math.round(repositionChallenge.timeLeft * 25) + repositionChallenge.streak * 30;
+        currentLevel.score += bonus;
+        repositionChallenge.streak += 1;
+        repositionChallenge.active = false;
+        repositionChallenge.cooldown = 6.5;
+        repositionChallenge.feedbackText = `QUICK BALANCE! +${bonus} (x${repositionChallenge.streak})`;
+        repositionChallenge.feedbackTimer = 2.2;
+      } else if (repositionChallenge.timeLeft <= 0) {
+        repositionChallenge.active = false;
+        repositionChallenge.streak = 0;
+        repositionChallenge.cooldown = 5.5;
+        repositionChallenge.feedbackText = "ADJUSTMENT MISSED!";
+        repositionChallenge.feedbackTimer = 1.8;
+      }
+    } else {
+      repositionChallenge.cooldown -= dt;
+      if (repositionChallenge.cooldown <= 0) {
+        const idx = Math.floor(Math.random() * nodes.length);
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        nodes[idx].tilt = dir * (0.26 + Math.random() * 0.16);
+        nodes[idx].balanced = false;
+        repositionChallenge.nodeIndex = idx;
+        repositionChallenge.timeLeft = repositionChallenge.maxTime;
+        repositionChallenge.active = true;
+      }
+    }
   }
 
   // Update crystal stability based on speed and active beam tilt
