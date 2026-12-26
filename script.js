@@ -34,18 +34,13 @@ const crystal = {
   onBeam: false,
 };
 
-// Inclinometer balance beam state
-const beam = {
-  x: GAME_WIDTH / 2,
-  y: 295,
-  length: 340,
-  thickness: 12,
-  angle: 0,
-  targetAngle: 0,
-  maxAngle: 0.55,
-  angularSpeed: 1.8,
-  mouseActive: false,
-};
+// Multiple interconnected balancing beams with independent angle & stability
+const beams = [
+  { id: 1, name: "West", x: 250, y: 235, length: 240, thickness: 12, angle: 0, targetAngle: 0, maxAngle: 0.55, angularSpeed: 1.8, mouseActive: false, stability: 100 },
+  { id: 2, name: "Center", x: 480, y: 295, length: 260, thickness: 12, angle: 0, targetAngle: 0, maxAngle: 0.55, angularSpeed: 1.8, mouseActive: false, stability: 100 },
+  { id: 3, name: "East", x: 710, y: 355, length: 240, thickness: 12, angle: 0, targetAngle: 0, maxAngle: 0.55, angularSpeed: 1.8, mouseActive: false, stability: 100 },
+];
+let activeBeamIndex = 1;
 
 // Plaster-mosaic inclinometer nodes around the dome
 const nodes = [
@@ -111,6 +106,9 @@ window.addEventListener("keydown", (e) => {
     selectedNodeIndex = (selectedNodeIndex - 1 + nodes.length) % nodes.length;
   } else if (e.key === "e" || e.key === "E") {
     selectedNodeIndex = (selectedNodeIndex + 1) % nodes.length;
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    activeBeamIndex = (activeBeamIndex + 1) % beams.length;
   } else if (e.key === "r" || e.key === "R") {
     resetLevel1();
   }
@@ -121,9 +119,13 @@ function resetLevel1() {
   crystal.y = 265;
   crystal.vx = 0;
   crystal.vy = 0;
-  beam.angle = 0;
-  beam.targetAngle = 0;
-  beam.mouseActive = false;
+  beams.forEach((b) => {
+    b.angle = 0;
+    b.targetAngle = 0;
+    b.mouseActive = false;
+    b.stability = 100;
+  });
+  activeBeamIndex = 1;
   destination.reached = false;
   currentLevel.completed = false;
   currentLevel.score = 0;
@@ -146,12 +148,13 @@ window.addEventListener("keyup", (e) => {
 });
 
 function updateMouseBeamAngle(e) {
+  const activeBeam = beams[activeBeamIndex];
   const rect = canvas.getBoundingClientRect();
   const scaleX = GAME_WIDTH / rect.width;
   const mx = (e.clientX - rect.left) * scaleX;
-  const normalized = Math.max(-1, Math.min(1, (mx - beam.x) / (GAME_WIDTH * 0.4)));
-  beam.targetAngle = normalized * beam.maxAngle;
-  beam.mouseActive = true;
+  const normalized = Math.max(-1, Math.min(1, (mx - activeBeam.x) / (GAME_WIDTH * 0.35)));
+  activeBeam.targetAngle = normalized * activeBeam.maxAngle;
+  activeBeam.mouseActive = true;
 }
 
 canvas.addEventListener("mousemove", updateMouseBeamAngle);
@@ -170,6 +173,18 @@ canvas.addEventListener("mousedown", (e) => {
       return;
     }
   }
+
+  // Check if a balance beam pivot was clicked to switch beams
+  for (let i = 0; i < beams.length; i++) {
+    const b = beams[i];
+    const dx = mx - b.x;
+    const dy = my - b.y;
+    if (dx * dx + dy * dy <= 34 * 34) {
+      activeBeamIndex = i;
+      return;
+    }
+  }
+
   updateMouseBeamAngle(e);
 });
 
@@ -713,61 +728,72 @@ function drawInclinometerNodes() {
 }
 
 function drawBalanceBeam() {
-  ctx.save();
-  ctx.translate(beam.x, beam.y);
+  beams.forEach((b, idx) => {
+    const isActive = idx === activeBeamIndex;
 
-  // Subtle brass degree arc behind pivot
-  ctx.strokeStyle = "rgba(201, 155, 102, 0.35)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, 52, -Math.PI + 0.3, -0.3);
-  ctx.stroke();
+    ctx.save();
+    ctx.translate(b.x, b.y);
 
-  // Fulcrum / stone-and-brass pedestal
-  ctx.fillStyle = "#5c4938";
-  ctx.beginPath();
-  ctx.moveTo(-18, 35);
-  ctx.lineTo(18, 35);
-  ctx.lineTo(7, 4);
-  ctx.lineTo(-7, 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "#c99b66";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    // Subtle brass degree arc behind pivot
+    ctx.strokeStyle = isActive ? "rgba(79, 211, 255, 0.55)" : "rgba(201, 155, 102, 0.25)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, -Math.PI + 0.3, -0.3);
+    ctx.stroke();
 
-  // Rotated beam
-  ctx.rotate(beam.angle);
-  const halfLen = beam.length / 2;
-  const halfThick = beam.thickness / 2;
+    // Fulcrum / stone-and-brass pedestal
+    ctx.fillStyle = "#5c4938";
+    ctx.beginPath();
+    ctx.moveTo(-16, 32);
+    ctx.lineTo(16, 32);
+    ctx.lineTo(6, 4);
+    ctx.lineTo(-6, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isActive ? "#4fd3ff" : "#c99b66";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
-  // Timber beam body
-  const beamGrad = ctx.createLinearGradient(0, -halfThick, 0, halfThick);
-  beamGrad.addColorStop(0, "#b88454");
-  beamGrad.addColorStop(0.5, "#8b5e34");
-  beamGrad.addColorStop(1, "#573920");
-  ctx.fillStyle = beamGrad;
-  ctx.fillRect(-halfLen, -halfThick, beam.length, beam.thickness);
+    // Rotated beam
+    ctx.rotate(b.angle);
+    const halfLen = b.length / 2;
+    const halfThick = b.thickness / 2;
 
-  ctx.strokeStyle = "#e6c15a";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(-halfLen, -halfThick, beam.length, beam.thickness);
+    const beamGrad = ctx.createLinearGradient(0, -halfThick, 0, halfThick);
+    beamGrad.addColorStop(0, "#b88454");
+    beamGrad.addColorStop(0.5, "#8b5e34");
+    beamGrad.addColorStop(1, "#573920");
+    ctx.fillStyle = beamGrad;
+    ctx.fillRect(-halfLen, -halfThick, b.length, b.thickness);
 
-  // Brass end caps
-  ctx.fillStyle = "#c99b66";
-  ctx.fillRect(-halfLen - 4, -halfThick - 2, 10, beam.thickness + 4);
-  ctx.fillRect(halfLen - 6, -halfThick - 2, 10, beam.thickness + 4);
+    ctx.strokeStyle = isActive ? "#4fd3ff" : "#e6c15a";
+    ctx.lineWidth = isActive ? 2 : 1.3;
+    ctx.strokeRect(-halfLen, -halfThick, b.length, b.thickness);
 
-  // Center brass pivot ring
-  ctx.fillStyle = "#e6c15a";
-  ctx.beginPath();
-  ctx.arc(0, 0, 7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#3a2818";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    // Brass end caps
+    ctx.fillStyle = "#c99b66";
+    ctx.fillRect(-halfLen - 4, -halfThick - 2, 10, b.thickness + 4);
+    ctx.fillRect(halfLen - 6, -halfThick - 2, 10, b.thickness + 4);
 
-  ctx.restore();
+    // Center brass pivot ring
+    ctx.fillStyle = isActive ? "#4fd3ff" : "#e6c15a";
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#3a2818";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Independent beam label & stability
+    ctx.save();
+    ctx.font = "bold 9px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = isActive ? "#4fd3ff" : "#b8ab9c";
+    ctx.fillText(`B${b.id} (${Math.round(b.stability)}%)`, b.x, b.y + 44);
+    ctx.restore();
+  });
 }
 
 function drawCrystal() {
@@ -824,7 +850,8 @@ function drawCrystal() {
 }
 
 function drawLevelHUD() {
-  const beamDeg = ((beam.angle * 180) / Math.PI).toFixed(1);
+  const activeBeam = beams[activeBeamIndex];
+  const beamDeg = ((activeBeam.angle * 180) / Math.PI).toFixed(1);
   const balancedNodes = nodes.filter((n) => n.balanced).length;
   const reachedCheckpoints = checkpoints.filter((cp) => cp.reached).length;
   const mins = String(Math.floor(currentLevel.timer / 60)).padStart(2, "0");
@@ -846,7 +873,7 @@ function drawLevelHUD() {
 
   ctx.fillStyle = "#d8cbb8";
   ctx.font = "11px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Tilt Beam: A / D, Arrows, or Mouse  •  Reset: R", 28, 54);
+  ctx.fillText("Tilt: A/D, Arrows, Mouse • Tab: Switch Beam • R: Reset", 28, 54);
   ctx.fillStyle = "#8fd8ff";
   ctx.fillText(
     `Nodes: ${balancedNodes}/${nodes.length} Balanced  •  Checkpoints: ${reachedCheckpoints}/${checkpoints.length}`,
@@ -986,21 +1013,28 @@ function update(dt) {
     });
   }
 
-  // Update crystal stability based on speed and beam tilt
+  // Update crystal stability based on speed and active beam tilt
+  const activeBeam = beams[activeBeamIndex];
   const speed = Math.hypot(crystal.vx, crystal.vy);
-  const targetStability = Math.max(0, Math.min(100, 100 - speed * 0.14 - Math.abs(beam.angle) * 35));
+  const targetStability = Math.max(0, Math.min(100, 100 - speed * 0.14 - Math.abs(activeBeam.angle) * 35));
   currentLevel.stability += (targetStability - currentLevel.stability) * Math.min(1, dt * 6);
 
-  // Rotate balance beam with A/D, ArrowLeft/ArrowRight, or mouse
+  // Rotate active balance beam with A/D, ArrowLeft/ArrowRight, or mouse
   const keyRotate = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
   if (keyRotate !== 0) {
-    beam.mouseActive = false;
-    beam.angle += keyRotate * beam.angularSpeed * dt;
-    beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle));
-    beam.targetAngle = beam.angle;
-  } else if (beam.mouseActive) {
-    beam.angle += (beam.targetAngle - beam.angle) * Math.min(1, dt * 10);
+    activeBeam.mouseActive = false;
+    activeBeam.angle += keyRotate * activeBeam.angularSpeed * dt;
+    activeBeam.angle = Math.max(-activeBeam.maxAngle, Math.min(activeBeam.maxAngle, activeBeam.angle));
+    activeBeam.targetAngle = activeBeam.angle;
+  } else if (activeBeam.mouseActive) {
+    activeBeam.angle += (activeBeam.targetAngle - activeBeam.angle) * Math.min(1, dt * 10);
   }
+
+  // Update each beam's independent stability
+  beams.forEach((b) => {
+    const targetBStab = Math.max(0, Math.min(100, 100 - Math.abs(b.angle) * 85));
+    b.stability += (targetBStab - b.stability) * Math.min(1, dt * 6);
+  });
 
   // Apply gravity & air drag
   crystal.vy += crystal.gravity * dt;
@@ -1010,14 +1044,14 @@ function update(dt) {
   crystal.x += crystal.vx * dt;
   crystal.y += crystal.vy * dt;
 
-  // Sync HUD tilt indicator & crystal tilt with balance beam
-  controls.tiltAngle = beam.angle;
-  crystal.angle = beam.angle * 0.6;
+  // Sync HUD tilt indicator & crystal tilt with active balance beam
+  controls.tiltAngle = activeBeam.angle;
+  crystal.angle = activeBeam.angle * 0.6;
 
-  // Adjust selected node tilt when beam is rotated
+  // Adjust selected node tilt when active beam is rotated
   const selectedNode = nodes[selectedNodeIndex];
-  if (selectedNode && (keyRotate !== 0 || beam.mouseActive)) {
-    selectedNode.tilt = beam.angle;
+  if (selectedNode && (keyRotate !== 0 || activeBeam.mouseActive)) {
+    selectedNode.tilt = activeBeam.angle;
   }
 
   // Safe canvas boundary collision
@@ -1069,46 +1103,48 @@ function update(dt) {
       crystal.vx *= crystal.friction;
     }
   }
-  // Balance beam collision (crystal slides with gravity, acceleration, and friction)
-  const relX = crystal.x - beam.x;
-  const relY = crystal.y - beam.y;
-  const cosA = Math.cos(-beam.angle);
-  const sinA = Math.sin(-beam.angle);
-  const localX = relX * cosA - relY * sinA;
-  const localY = relX * sinA + relY * cosA;
-  const halfLen = beam.length / 2;
-  const halfThick = beam.thickness / 2;
+  // Balance beams collision (crystal slides with gravity, acceleration, and friction)
+  for (const b of beams) {
+    const relX = crystal.x - b.x;
+    const relY = crystal.y - b.y;
+    const cosA = Math.cos(-b.angle);
+    const sinA = Math.sin(-b.angle);
+    const localX = relX * cosA - relY * sinA;
+    const localY = relX * sinA + relY * cosA;
+    const halfLen = b.length / 2;
+    const halfThick = b.thickness / 2;
 
-  if (
-    localX >= -halfLen - crystal.radius &&
-    localX <= halfLen + crystal.radius &&
-    Math.abs(localY) < halfThick + crystal.radius
-  ) {
-    crystal.isColliding = true;
-    crystal.onBeam = true;
-    const sign = localY >= 0 ? 1 : -1;
-    const pushedLocalY = sign * (halfThick + crystal.radius);
-    const invCos = Math.cos(beam.angle);
-    const invSin = Math.sin(beam.angle);
-    crystal.x = beam.x + (localX * invCos - pushedLocalY * invSin);
-    crystal.y = beam.y + (localX * invSin + pushedLocalY * invCos);
+    if (
+      localX >= -halfLen - crystal.radius &&
+      localX <= halfLen + crystal.radius &&
+      Math.abs(localY) < halfThick + crystal.radius
+    ) {
+      crystal.isColliding = true;
+      crystal.onBeam = true;
+      const sign = localY >= 0 ? 1 : -1;
+      const pushedLocalY = sign * (halfThick + crystal.radius);
+      const invCos = Math.cos(b.angle);
+      const invSin = Math.sin(b.angle);
+      crystal.x = b.x + (localX * invCos - pushedLocalY * invSin);
+      crystal.y = b.y + (localX * invSin + pushedLocalY * invCos);
 
-    // Project velocity onto beam tangent & normal
-    const tx = invCos;
-    const ty = invSin;
-    const nx = -invSin * sign;
-    const ny = invCos * sign;
+      // Project velocity onto beam tangent & normal
+      const tx = invCos;
+      const ty = invSin;
+      const nx = -invSin * sign;
+      const ny = invCos * sign;
 
-    let vt = crystal.vx * tx + crystal.vy * ty;
-    const vn = crystal.vx * nx + crystal.vy * ny;
+      let vt = crystal.vx * tx + crystal.vy * ty;
+      const vn = crystal.vx * nx + crystal.vy * ny;
 
-    // Tangential acceleration from gravity along the tilted beam + friction
-    vt += crystal.gravity * Math.sin(beam.angle) * dt;
-    vt *= crystal.friction;
+      // Tangential acceleration from gravity along the tilted beam + friction
+      vt += crystal.gravity * Math.sin(b.angle) * dt;
+      vt *= crystal.friction;
 
-    const newVn = vn < 0 ? -vn * crystal.restitution : vn;
-    crystal.vx = vt * tx + newVn * nx;
-    crystal.vy = vt * ty + newVn * ny;
+      const newVn = vn < 0 ? -vn * crystal.restitution : vn;
+      crystal.vx = vt * tx + newVn * nx;
+      crystal.vy = vt * ty + newVn * ny;
+    }
   }
 
   // Switchback stone platform collision (skip hardened/unavailable platforms)
