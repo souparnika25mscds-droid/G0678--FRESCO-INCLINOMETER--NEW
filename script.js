@@ -12,6 +12,9 @@ const currentLevel = {
   id: 1,
   name: "The First Balance",
   completed: false,
+  score: 0,
+  timer: 0,
+  stability: 100,
 };
 
 // Crystal payload: position, movement, physics, and collision variables
@@ -123,6 +126,9 @@ function resetLevel1() {
   beam.mouseActive = false;
   destination.reached = false;
   currentLevel.completed = false;
+  currentLevel.score = 0;
+  currentLevel.timer = 0;
+  currentLevel.stability = 100;
   checkpoints.forEach((cp) => {
     cp.reached = false;
   });
@@ -780,37 +786,84 @@ function drawCrystal() {
 }
 
 function drawLevelHUD() {
-  // Top-left Level 1 title & tutorial instructions
+  const beamDeg = ((beam.angle * 180) / Math.PI).toFixed(1);
+  const balancedNodes = nodes.filter((n) => n.balanced).length;
+  const reachedCheckpoints = checkpoints.filter((cp) => cp.reached).length;
+  const mins = String(Math.floor(currentLevel.timer / 60)).padStart(2, "0");
+  const secs = (currentLevel.timer % 60).toFixed(1).padStart(4, "0");
+
   ctx.save();
-  ctx.fillStyle = "rgba(25, 19, 15, 0.78)";
-  ctx.fillRect(18, 16, 360, 68);
+
+  // Top-left Level & Tutorial panel
+  ctx.fillStyle = "rgba(25, 19, 15, 0.82)";
+  ctx.fillRect(16, 14, 330, 74);
   ctx.strokeStyle = "#c99b66";
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(18, 16, 360, 68);
+  ctx.strokeRect(16, 14, 330, 74);
 
   ctx.fillStyle = "#f3e3b3";
-  ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
+  ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(`Level ${currentLevel.id}: ${currentLevel.name}`, 30, 38);
+  ctx.fillText(`Level ${currentLevel.id}: ${currentLevel.name}`, 28, 35);
 
   ctx.fillStyle = "#d8cbb8";
-  ctx.font = "12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Tilt Beam: A / D, Arrows, or Mouse  •  Reset: R", 30, 56);
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Tilt Beam: A / D, Arrows, or Mouse  •  Reset: R", 28, 54);
   ctx.fillStyle = "#8fd8ff";
-  ctx.fillText("Balance the crystal and guide it to the Destination.", 30, 73);
+  ctx.fillText(
+    `Nodes: ${balancedNodes}/${nodes.length} Balanced  •  Checkpoints: ${reachedCheckpoints}/${checkpoints.length}`,
+    28,
+    73
+  );
 
-  // Level complete banner
+  // Top-right Telemetry HUD (Stability, Beam Angle, Score, Timer)
+  ctx.fillStyle = "rgba(25, 19, 15, 0.82)";
+  ctx.fillRect(GAME_WIDTH - 276, 14, 260, 74);
+  ctx.strokeStyle = "#c99b66";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(GAME_WIDTH - 276, 14, 260, 74);
+
+  const rx = GAME_WIDTH - 264;
+  ctx.fillStyle = "#f3e3b3";
+  ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`Score: ${currentLevel.score}`, rx, 34);
+  ctx.fillText(`Time: ${mins}:${secs}`, rx + 125, 34);
+
+  ctx.fillStyle = "#d8cbb8";
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`Beam Angle: ${Number(beamDeg) >= 0 ? "+" : ""}${beamDeg}°`, rx, 54);
+
+  // Crystal Stability bar
+  const stab = Math.round(currentLevel.stability);
+  const stabColor = stab >= 70 ? "#5ce6a0" : stab >= 40 ? "#e6c15a" : "#ff7b6b";
+  ctx.fillStyle = stabColor;
+  ctx.fillText(`Stability: ${stab}%`, rx, 73);
+
+  ctx.fillStyle = "#3a2d22";
+  ctx.fillRect(rx + 88, 64, 146, 9);
+  ctx.fillStyle = stabColor;
+  ctx.fillRect(rx + 88, 64, (146 * stab) / 100, 9);
+
+  // Level complete message banner
   if (currentLevel.completed) {
-    ctx.fillStyle = "rgba(20, 38, 28, 0.88)";
-    ctx.fillRect(GAME_WIDTH / 2 - 190, 20, 380, 44);
+    ctx.fillStyle = "rgba(20, 38, 28, 0.92)";
+    ctx.fillRect(GAME_WIDTH / 2 - 210, 18, 420, 62);
     ctx.strokeStyle = "#5ce6a0";
     ctx.lineWidth = 2;
-    ctx.strokeRect(GAME_WIDTH / 2 - 190, 20, 380, 44);
+    ctx.strokeRect(GAME_WIDTH / 2 - 210, 18, 420, 62);
 
     ctx.fillStyle = "#5ce6a0";
     ctx.font = "bold 16px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Level 1 Complete! Press R to Replay", GAME_WIDTH / 2, 47);
+    ctx.fillText(`Level ${currentLevel.id} Complete!`, GAME_WIDTH / 2, 42);
+
+    ctx.fillStyle = "#d8f9ff";
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `Score: ${currentLevel.score}  •  Time: ${mins}:${secs}  •  Press R to Replay`,
+      GAME_WIDTH / 2,
+      64
+    );
   }
   ctx.restore();
 }
@@ -879,6 +932,14 @@ function drawControlIndicator() {
 function update(dt) {
   elapsed += dt;
   crystal.pulsePhase += dt * 4;
+  if (!currentLevel.completed) {
+    currentLevel.timer += dt;
+  }
+
+  // Update crystal stability based on speed and beam tilt
+  const speed = Math.hypot(crystal.vx, crystal.vy);
+  const targetStability = Math.max(0, Math.min(100, 100 - speed * 0.14 - Math.abs(beam.angle) * 35));
+  currentLevel.stability += (targetStability - currentLevel.stability) * Math.min(1, dt * 6);
 
   // Rotate balance beam with A/D, ArrowLeft/ArrowRight, or mouse
   const keyRotate = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
@@ -1039,16 +1100,18 @@ function update(dt) {
   for (const cp of checkpoints) {
     const dx = crystal.x - cp.x;
     const dy = crystal.y - cp.y;
-    if (dx * dx + dy * dy <= (crystal.radius + cp.radius) * (crystal.radius + cp.radius)) {
+    if (!cp.reached && dx * dx + dy * dy <= (crystal.radius + cp.radius) * (crystal.radius + cp.radius)) {
       cp.reached = true;
+      currentLevel.score += 100;
     }
   }
 
   const destDx = crystal.x - destination.x;
   const destDy = crystal.y - destination.y;
-  if (destDx * destDx + destDy * destDy <= (crystal.radius + destination.radius) * (crystal.radius + destination.radius)) {
+  if (!destination.reached && destDx * destDx + destDy * destDy <= (crystal.radius + destination.radius) * (crystal.radius + destination.radius)) {
     destination.reached = true;
     currentLevel.completed = true;
+    currentLevel.score += 500;
   }
 }
 
