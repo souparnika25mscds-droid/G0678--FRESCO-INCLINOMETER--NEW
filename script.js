@@ -68,15 +68,15 @@ const controls = {
   maxTilt: 0.55,
 };
 
-// Connected steep switchback stone platforms (x1, y1 -> x2, y2)
+// Connected steep switchback stone platforms with drying lime plaster timers
 const switchbackPlatforms = [
-  { x1: 120, y1: 165, x2: 260, y2: 165, thickness: 14 }, // Top-left start ledge
-  { x1: 260, y1: 165, x2: 680, y2: 245, thickness: 14 }, // Steep switchback 1 (right)
-  { x1: 680, y1: 245, x2: 810, y2: 245, thickness: 14 }, // Right landing
-  { x1: 700, y1: 270, x2: 240, y2: 350, thickness: 14 }, // Steep switchback 2 (left)
-  { x1: 130, y1: 350, x2: 240, y2: 350, thickness: 14 }, // Left landing
-  { x1: 240, y1: 375, x2: 640, y2: 455, thickness: 14 }, // Steep switchback 3 (right)
-  { x1: 640, y1: 455, x2: 820, y2: 455, thickness: 16 }, // Destination terrace
+  { x1: 120, y1: 165, x2: 260, y2: 165, thickness: 14, dryTime: 999, remaining: 999, state: "wet", permanent: true },
+  { x1: 260, y1: 165, x2: 680, y2: 245, thickness: 14, dryTime: 22, remaining: 22, state: "wet" },
+  { x1: 680, y1: 245, x2: 810, y2: 245, thickness: 14, dryTime: 26, remaining: 26, state: "wet" },
+  { x1: 700, y1: 270, x2: 240, y2: 350, thickness: 14, dryTime: 20, remaining: 20, state: "wet" },
+  { x1: 130, y1: 350, x2: 240, y2: 350, thickness: 14, dryTime: 24, remaining: 24, state: "wet" },
+  { x1: 240, y1: 375, x2: 640, y2: 455, thickness: 14, dryTime: 28, remaining: 28, state: "wet" },
+  { x1: 640, y1: 455, x2: 820, y2: 455, thickness: 16, dryTime: 999, remaining: 999, state: "wet", permanent: true },
 ];
 
 // Checkpoints along the switchback path
@@ -131,6 +131,10 @@ function resetLevel1() {
   currentLevel.stability = 100;
   checkpoints.forEach((cp) => {
     cp.reached = false;
+  });
+  switchbackPlatforms.forEach((seg) => {
+    seg.remaining = seg.dryTime;
+    seg.state = "wet";
   });
 }
 
@@ -417,12 +421,26 @@ function drawStonePlatforms() {
     ctx.translate(seg.x1, seg.y1);
     ctx.rotate(angle);
 
-    // Stone body
-    ctx.fillStyle = "#7a6855";
+    // Stone body colored by lime plaster state
+    if (seg.state === "hardened") {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = "#3b322b";
+    } else if (seg.state === "partial") {
+      ctx.fillStyle = "#a67649";
+    } else {
+      ctx.fillStyle = "#7a6855";
+    }
     ctx.fillRect(0, 0, len, seg.thickness);
 
-    // Top travertine highlight
-    ctx.fillStyle = "#a6927b";
+    // Top travertine / warning highlight
+    if (seg.state === "partial") {
+      const flash = 0.55 + Math.sin(elapsed * 8) * 0.45;
+      ctx.fillStyle = `rgba(255, 180, 70, ${flash})`;
+    } else if (seg.state === "hardened") {
+      ctx.fillStyle = "#5c4d42";
+    } else {
+      ctx.fillStyle = "#a6927b";
+    }
     ctx.fillRect(0, 0, len, 3.5);
 
     // Bottom shadow
@@ -440,6 +458,26 @@ function drawStonePlatforms() {
     }
 
     ctx.restore();
+
+    // Countdown timer & warning badge for drying platforms
+    if (!seg.permanent) {
+      const midX = (seg.x1 + seg.x2) / 2;
+      const midY = (seg.y1 + seg.y2) / 2 - 8;
+      ctx.save();
+      ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      if (seg.state === "hardened") {
+        ctx.fillStyle = "#ff7b6b";
+        ctx.fillText("HARDENED", midX, midY);
+      } else if (seg.state === "partial") {
+        ctx.fillStyle = "#ffd166";
+        ctx.fillText(`DRYING ${seg.remaining.toFixed(1)}s!`, midX, midY);
+      } else {
+        ctx.fillStyle = "#d8cbb8";
+        ctx.fillText(`${seg.remaining.toFixed(0)}s`, midX, midY);
+      }
+      ctx.restore();
+    }
   });
 }
 
@@ -934,6 +972,18 @@ function update(dt) {
   crystal.pulsePhase += dt * 4;
   if (!currentLevel.completed) {
     currentLevel.timer += dt;
+    // Update drying lime plaster countdowns
+    switchbackPlatforms.forEach((seg) => {
+      if (seg.permanent) return;
+      seg.remaining = Math.max(0, seg.remaining - dt);
+      if (seg.remaining <= 0) {
+        seg.state = "hardened";
+      } else if (seg.remaining <= seg.dryTime * 0.45) {
+        seg.state = "partial";
+      } else {
+        seg.state = "wet";
+      }
+    });
   }
 
   // Update crystal stability based on speed and beam tilt
@@ -1061,8 +1111,9 @@ function update(dt) {
     crystal.vy = vt * ty + newVn * ny;
   }
 
-  // Switchback stone platform collision
+  // Switchback stone platform collision (skip hardened/unavailable platforms)
   for (const seg of switchbackPlatforms) {
+    if (seg.state === "hardened") continue;
     const dx = seg.x2 - seg.x1;
     const dy = seg.y2 - seg.y1;
     const len = Math.hypot(dx, dy) || 1;
