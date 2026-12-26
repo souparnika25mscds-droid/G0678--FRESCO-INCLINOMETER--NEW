@@ -37,6 +37,17 @@ const beam = {
   mouseActive: false,
 };
 
+// Plaster-mosaic inclinometer nodes around the dome
+const nodes = [
+  { id: 1, name: "West Pier", x: 96, y: 310, radius: 22, tilt: 0.28, balanced: false },
+  { id: 2, name: "NW Rib", x: 255, y: 155, radius: 22, tilt: -0.22, balanced: false },
+  { id: 3, name: "Crown", x: GAME_WIDTH / 2, y: 108, radius: 24, tilt: 0.02, balanced: true },
+  { id: 4, name: "NE Rib", x: 705, y: 155, radius: 22, tilt: 0.31, balanced: false },
+  { id: 5, name: "East Pier", x: 864, y: 310, radius: 22, tilt: -0.04, balanced: true },
+];
+let selectedNodeIndex = 2;
+const BALANCE_THRESHOLD = 0.08;
+
 // Player control state & indicator variables
 const controls = {
   left: false,
@@ -60,6 +71,15 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") controls.right = true;
   if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") controls.up = true;
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") controls.down = true;
+
+  // Node selection with number keys 1-5 or Q/E
+  if (e.key >= "1" && e.key <= "5") {
+    selectedNodeIndex = Number(e.key) - 1;
+  } else if (e.key === "q" || e.key === "Q") {
+    selectedNodeIndex = (selectedNodeIndex - 1 + nodes.length) % nodes.length;
+  } else if (e.key === "e" || e.key === "E") {
+    selectedNodeIndex = (selectedNodeIndex + 1) % nodes.length;
+  }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -79,7 +99,23 @@ function updateMouseBeamAngle(e) {
 }
 
 canvas.addEventListener("mousemove", updateMouseBeamAngle);
-canvas.addEventListener("mousedown", updateMouseBeamAngle);
+canvas.addEventListener("mousedown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (GAME_WIDTH / rect.width);
+  const my = (e.clientY - rect.top) * (GAME_HEIGHT / rect.height);
+
+  // Check if a plaster-mosaic node was clicked
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const dx = mx - n.x;
+    const dy = my - n.y;
+    if (dx * dx + dy * dy <= (n.radius + 8) * (n.radius + 8)) {
+      selectedNodeIndex = i;
+      return;
+    }
+  }
+  updateMouseBeamAngle(e);
+});
 
 // Precomputed dust motes for subtle oculus sunbeam atmosphere
 const dustMotes = Array.from({ length: 28 }, (_, i) => ({
@@ -423,6 +459,77 @@ function drawAtmosphere() {
   });
 }
 
+function drawInclinometerNodes() {
+  nodes.forEach((node, idx) => {
+    const isSelected = idx === selectedNodeIndex;
+    const isBalanced = Math.abs(node.tilt) <= BALANCE_THRESHOLD;
+    node.balanced = isBalanced;
+
+    ctx.save();
+    ctx.translate(node.x, node.y);
+
+    // Selection halo
+    if (isSelected) {
+      ctx.strokeStyle = "#4fd3ff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, node.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Plaster-mosaic outer ring
+    ctx.fillStyle = "#d9c6a5";
+    ctx.beginPath();
+    ctx.arc(0, 0, node.radius + 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mosaic tesserae border
+    const tileCount = 12;
+    for (let t = 0; t < tileCount; t++) {
+      const a = (t / tileCount) * Math.PI * 2;
+      const tx = Math.cos(a) * (node.radius - 2);
+      const ty = Math.sin(a) * (node.radius - 2);
+      ctx.fillStyle = t % 2 === 0 ? "#d4af37" : "#234b7a";
+      ctx.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+    }
+
+    // Inner status dial
+    ctx.fillStyle = isBalanced ? "#1e3a2f" : "#3d1e1a";
+    ctx.beginPath();
+    ctx.arc(0, 0, node.radius - 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tilting needle
+    ctx.save();
+    ctx.rotate(node.tilt);
+    ctx.strokeStyle = isBalanced ? "#5ce6a0" : "#ff7b6b";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-(node.radius - 9), 0);
+    ctx.lineTo(node.radius - 9, 0);
+    ctx.stroke();
+    ctx.restore();
+
+    // Center pin
+    ctx.fillStyle = "#f3e3b3";
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Status label below node
+    ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = isBalanced ? "#5ce6a0" : "#ff8a7a";
+    ctx.fillText(
+      `${node.id}: ${isBalanced ? "BALANCED" : "UNSTABLE"}`,
+      0,
+      node.radius + 18
+    );
+
+    ctx.restore();
+  });
+}
+
 function drawBalanceBeam() {
   ctx.save();
   ctx.translate(beam.x, beam.y);
@@ -622,6 +729,12 @@ function update(dt) {
   controls.tiltAngle = beam.angle;
   crystal.angle = beam.angle * 0.6;
 
+  // Adjust selected node tilt when beam is rotated
+  const selectedNode = nodes[selectedNodeIndex];
+  if (selectedNode && (keyRotate !== 0 || beam.mouseActive)) {
+    selectedNode.tilt = beam.angle;
+  }
+
   // Safe canvas boundary collision
   crystal.isColliding = false;
   crystal.onBeam = false;
@@ -721,6 +834,7 @@ function render() {
   drawDomeArchitecture();
   drawFrescoWalls();
   drawMosaicDecorations();
+  drawInclinometerNodes();
   drawStonePlatforms();
   drawScaffolding();
   drawBalanceBeam();
