@@ -7,10 +7,17 @@ const GAME_HEIGHT = 540;
 let lastTime = 0;
 let elapsed = 0;
 
+// Level 1 configuration
+const currentLevel = {
+  id: 1,
+  name: "The First Balance",
+  completed: false,
+};
+
 // Crystal payload: position, movement, physics, and collision variables
 const crystal = {
-  x: GAME_WIDTH / 2,
-  y: 235,
+  x: GAME_WIDTH / 2 - 40,
+  y: 265,
   vx: 0,
   vy: 0,
   radius: 16,
@@ -101,8 +108,25 @@ window.addEventListener("keydown", (e) => {
     selectedNodeIndex = (selectedNodeIndex - 1 + nodes.length) % nodes.length;
   } else if (e.key === "e" || e.key === "E") {
     selectedNodeIndex = (selectedNodeIndex + 1) % nodes.length;
+  } else if (e.key === "r" || e.key === "R") {
+    resetLevel1();
   }
 });
+
+function resetLevel1() {
+  crystal.x = GAME_WIDTH / 2 - 40;
+  crystal.y = 265;
+  crystal.vx = 0;
+  crystal.vy = 0;
+  beam.angle = 0;
+  beam.targetAngle = 0;
+  beam.mouseActive = false;
+  destination.reached = false;
+  currentLevel.completed = false;
+  checkpoints.forEach((cp) => {
+    cp.reached = false;
+  });
+}
 
 window.addEventListener("keyup", (e) => {
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") controls.left = false;
@@ -755,6 +779,42 @@ function drawCrystal() {
   ctx.restore();
 }
 
+function drawLevelHUD() {
+  // Top-left Level 1 title & tutorial instructions
+  ctx.save();
+  ctx.fillStyle = "rgba(25, 19, 15, 0.78)";
+  ctx.fillRect(18, 16, 360, 68);
+  ctx.strokeStyle = "#c99b66";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(18, 16, 360, 68);
+
+  ctx.fillStyle = "#f3e3b3";
+  ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(`Level ${currentLevel.id}: ${currentLevel.name}`, 30, 38);
+
+  ctx.fillStyle = "#d8cbb8";
+  ctx.font = "12px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Tilt Beam: A / D, Arrows, or Mouse  •  Reset: R", 30, 56);
+  ctx.fillStyle = "#8fd8ff";
+  ctx.fillText("Balance the crystal and guide it to the Destination.", 30, 73);
+
+  // Level complete banner
+  if (currentLevel.completed) {
+    ctx.fillStyle = "rgba(20, 38, 28, 0.88)";
+    ctx.fillRect(GAME_WIDTH / 2 - 190, 20, 380, 44);
+    ctx.strokeStyle = "#5ce6a0";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(GAME_WIDTH / 2 - 190, 20, 380, 44);
+
+    ctx.fillStyle = "#5ce6a0";
+    ctx.font = "bold 16px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Level 1 Complete! Press R to Replay", GAME_WIDTH / 2, 47);
+  }
+  ctx.restore();
+}
+
 function drawControlIndicator() {
   const ix = 92;
   const iy = GAME_HEIGHT - 56;
@@ -988,6 +1048,7 @@ function update(dt) {
   const destDy = crystal.y - destination.y;
   if (destDx * destDx + destDy * destDy <= (crystal.radius + destination.radius) * (crystal.radius + destination.radius)) {
     destination.reached = true;
+    currentLevel.completed = true;
   }
 }
 
@@ -1006,6 +1067,7 @@ function render() {
   drawAtmosphere();
   drawCrystal();
   drawControlIndicator();
+  drawLevelHUD();
 }
 
 function gameLoop(timestamp) {
