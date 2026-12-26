@@ -21,6 +21,19 @@ const crystal = {
   isColliding: false,
 };
 
+// Inclinometer balance beam state
+const beam = {
+  x: GAME_WIDTH / 2,
+  y: 295,
+  length: 340,
+  thickness: 12,
+  angle: 0,
+  targetAngle: 0,
+  maxAngle: 0.55,
+  angularSpeed: 1.8,
+  mouseActive: false,
+};
+
 // Player control state & indicator variables
 const controls = {
   left: false,
@@ -28,7 +41,7 @@ const controls = {
   up: false,
   down: false,
   tiltAngle: 0,
-  maxTilt: 0.45,
+  maxTilt: 0.55,
 };
 
 // Stone platform colliders matching drawStonePlatforms()
@@ -52,6 +65,18 @@ window.addEventListener("keyup", (e) => {
   if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") controls.up = false;
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") controls.down = false;
 });
+
+function updateMouseBeamAngle(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = GAME_WIDTH / rect.width;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const normalized = Math.max(-1, Math.min(1, (mx - beam.x) / (GAME_WIDTH * 0.4)));
+  beam.targetAngle = normalized * beam.maxAngle;
+  beam.mouseActive = true;
+}
+
+canvas.addEventListener("mousemove", updateMouseBeamAngle);
+canvas.addEventListener("mousedown", updateMouseBeamAngle);
 
 // Precomputed dust motes for subtle oculus sunbeam atmosphere
 const dustMotes = Array.from({ length: 28 }, (_, i) => ({
@@ -395,6 +420,64 @@ function drawAtmosphere() {
   });
 }
 
+function drawBalanceBeam() {
+  ctx.save();
+  ctx.translate(beam.x, beam.y);
+
+  // Subtle brass degree arc behind pivot
+  ctx.strokeStyle = "rgba(201, 155, 102, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 52, -Math.PI + 0.3, -0.3);
+  ctx.stroke();
+
+  // Fulcrum / stone-and-brass pedestal
+  ctx.fillStyle = "#5c4938";
+  ctx.beginPath();
+  ctx.moveTo(-18, 35);
+  ctx.lineTo(18, 35);
+  ctx.lineTo(7, 4);
+  ctx.lineTo(-7, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#c99b66";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Rotated beam
+  ctx.rotate(beam.angle);
+  const halfLen = beam.length / 2;
+  const halfThick = beam.thickness / 2;
+
+  // Timber beam body
+  const beamGrad = ctx.createLinearGradient(0, -halfThick, 0, halfThick);
+  beamGrad.addColorStop(0, "#b88454");
+  beamGrad.addColorStop(0.5, "#8b5e34");
+  beamGrad.addColorStop(1, "#573920");
+  ctx.fillStyle = beamGrad;
+  ctx.fillRect(-halfLen, -halfThick, beam.length, beam.thickness);
+
+  ctx.strokeStyle = "#e6c15a";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-halfLen, -halfThick, beam.length, beam.thickness);
+
+  // Brass end caps
+  ctx.fillStyle = "#c99b66";
+  ctx.fillRect(-halfLen - 4, -halfThick - 2, 10, beam.thickness + 4);
+  ctx.fillRect(halfLen - 6, -halfThick - 2, 10, beam.thickness + 4);
+
+  // Center brass pivot ring
+  ctx.fillStyle = "#e6c15a";
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3a2818";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawCrystal() {
   const pulse = 0.85 + Math.sin(crystal.pulsePhase) * 0.15;
   const glowRadius = crystal.radius * 2.6 * pulse;
@@ -513,7 +596,18 @@ function update(dt) {
   elapsed += dt;
   crystal.pulsePhase += dt * 4;
 
-  // Movement from player input
+  // Rotate balance beam with A/D, ArrowLeft/ArrowRight, or mouse
+  const keyRotate = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+  if (keyRotate !== 0) {
+    beam.mouseActive = false;
+    beam.angle += keyRotate * beam.angularSpeed * dt;
+    beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle));
+    beam.targetAngle = beam.angle;
+  } else if (beam.mouseActive) {
+    beam.angle += (beam.targetAngle - beam.angle) * Math.min(1, dt * 10);
+  }
+
+  // Movement from player input + beam slope
   let ax = 0;
   let ay = 0;
   if (controls.left) ax -= 1;
@@ -527,10 +621,9 @@ function update(dt) {
   crystal.x += crystal.vx * dt;
   crystal.y += crystal.vy * dt;
 
-  // Smooth tilt indicator & crystal rotation
-  const targetTilt = ax * controls.maxTilt;
-  controls.tiltAngle += (targetTilt - controls.tiltAngle) * Math.min(1, dt * 10);
-  crystal.angle = controls.tiltAngle * 0.6;
+  // Sync HUD tilt indicator & crystal tilt with balance beam
+  controls.tiltAngle = beam.angle;
+  crystal.angle = beam.angle * 0.6;
 
   // Canvas boundary collision
   crystal.isColliding = false;
@@ -575,6 +668,31 @@ function update(dt) {
       }
     }
   }
+  // Balance beam collision (crystal rests/slides on rotated beam)
+  const relX = crystal.x - beam.x;
+  const relY = crystal.y - beam.y;
+  const cosA = Math.cos(-beam.angle);
+  const sinA = Math.sin(-beam.angle);
+  const localX = relX * cosA - relY * sinA;
+  const localY = relX * sinA + relY * cosA;
+  const halfLen = beam.length / 2;
+  const halfThick = beam.thickness / 2;
+
+  if (
+    localX >= -halfLen - crystal.radius &&
+    localX <= halfLen + crystal.radius &&
+    Math.abs(localY) < halfThick + crystal.radius
+  ) {
+    crystal.isColliding = true;
+    const sign = localY >= 0 ? 1 : -1;
+    const pushedLocalY = sign * (halfThick + crystal.radius);
+    const invCos = Math.cos(beam.angle);
+    const invSin = Math.sin(beam.angle);
+    crystal.x = beam.x + (localX * invCos - pushedLocalY * invSin);
+    crystal.y = beam.y + (localX * invSin + pushedLocalY * invCos);
+    crystal.vx += Math.sin(beam.angle) * 260 * dt;
+    crystal.vy = 0;
+  }
 }
 
 function render() {
@@ -586,6 +704,7 @@ function render() {
   drawMosaicDecorations();
   drawStonePlatforms();
   drawScaffolding();
+  drawBalanceBeam();
   drawAtmosphere();
   drawCrystal();
   drawControlIndicator();
