@@ -58,12 +58,34 @@ const controls = {
   maxTilt: 0.55,
 };
 
-// Stone platform colliders matching drawStonePlatforms()
+// Connected steep switchback stone platforms (x1, y1 -> x2, y2)
+const switchbackPlatforms = [
+  { x1: 120, y1: 165, x2: 260, y2: 165, thickness: 14 }, // Top-left start ledge
+  { x1: 260, y1: 165, x2: 680, y2: 245, thickness: 14 }, // Steep switchback 1 (right)
+  { x1: 680, y1: 245, x2: 810, y2: 245, thickness: 14 }, // Right landing
+  { x1: 700, y1: 270, x2: 240, y2: 350, thickness: 14 }, // Steep switchback 2 (left)
+  { x1: 130, y1: 350, x2: 240, y2: 350, thickness: 14 }, // Left landing
+  { x1: 240, y1: 375, x2: 640, y2: 455, thickness: 14 }, // Steep switchback 3 (right)
+  { x1: 640, y1: 455, x2: 820, y2: 455, thickness: 16 }, // Destination terrace
+];
+
+// Checkpoints along the switchback path
+const checkpoints = [
+  { id: 1, x: 745, y: 225, radius: 18, reached: false },
+  { id: 2, x: 185, y: 330, radius: 18, reached: false },
+];
+
+// Destination indicator at the end of the switchback path
+const destination = {
+  x: 740,
+  y: 432,
+  radius: 24,
+  reached: false,
+};
+
+// Ground floor collider
 const platformColliders = [
   { x: 0, y: 500, w: GAME_WIDTH, h: 40 },
-  { x: 160, y: 390, w: 180, h: 16 },
-  { x: 620, y: 390, w: 180, h: 16 },
-  { x: 380, y: 330, w: 200, h: 18 },
 ];
 
 window.addEventListener("keydown", (e) => {
@@ -354,10 +376,102 @@ function drawStonePlatforms() {
   // Ground floor stone pavement
   drawStoneBlockRow(0, 500, GAME_WIDTH, 40, 48);
 
-  // Elevated stone ledges / cornices
-  drawStoneBlockRow(160, 390, 180, 16, 36);
-  drawStoneBlockRow(620, 390, 180, 16, 36);
-  drawStoneBlockRow(380, 330, 200, 18, 40);
+  // Connected steep switchback stone platforms
+  switchbackPlatforms.forEach((seg) => {
+    const dx = seg.x2 - seg.x1;
+    const dy = seg.y2 - seg.y1;
+    const len = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+
+    ctx.save();
+    ctx.translate(seg.x1, seg.y1);
+    ctx.rotate(angle);
+
+    // Stone body
+    ctx.fillStyle = "#7a6855";
+    ctx.fillRect(0, 0, len, seg.thickness);
+
+    // Top travertine highlight
+    ctx.fillStyle = "#a6927b";
+    ctx.fillRect(0, 0, len, 3.5);
+
+    // Bottom shadow
+    ctx.fillStyle = "#4c3e31";
+    ctx.fillRect(0, seg.thickness - 3.5, len, 3.5);
+
+    // Ashlar block joints
+    ctx.strokeStyle = "#4c3e31";
+    ctx.lineWidth = 1.5;
+    for (let bx = 36; bx < len; bx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx, seg.thickness);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  });
+}
+
+function drawCheckpointsAndDestination() {
+  // Checkpoints
+  checkpoints.forEach((cp) => {
+    ctx.save();
+    ctx.translate(cp.x, cp.y);
+
+    // Pedestal
+    ctx.fillStyle = "#5c4938";
+    ctx.fillRect(-10, 6, 20, 14);
+
+    // Glowing checkpoint orb
+    ctx.fillStyle = cp.reached ? "#5ce6a0" : "#e6c15a";
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = cp.reached ? "#b8ffd9" : "#fff2cc";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 13 + Math.sin(elapsed * 3) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.font = "bold 9px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = cp.reached ? "#5ce6a0" : "#e6c15a";
+    ctx.fillText(cp.reached ? `CP ${cp.id} OK` : `CP ${cp.id}`, 0, -18);
+
+    ctx.restore();
+  });
+
+  // Destination altar & beacon
+  ctx.save();
+  ctx.translate(destination.x, destination.y);
+
+  const pulse = 0.85 + Math.sin(elapsed * 3.5) * 0.15;
+  const destGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, destination.radius * 1.8 * pulse);
+  destGrad.addColorStop(0, destination.reached ? "rgba(92, 230, 160, 0.75)" : "rgba(230, 193, 90, 0.65)");
+  destGrad.addColorStop(1, "rgba(230, 193, 90, 0)");
+  ctx.fillStyle = destGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, destination.radius * 1.8 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden mosaic arch
+  ctx.strokeStyle = destination.reached ? "#5ce6a0" : "#d4af37";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(0, 4, 18, Math.PI, 0);
+  ctx.lineTo(18, 22);
+  ctx.lineTo(-18, 22);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = destination.reached ? "#5ce6a0" : "#f3e3b3";
+  ctx.fillText(destination.reached ? "ARRIVED!" : "DESTINATION", 0, -22);
+
+  ctx.restore();
 }
 
 function drawScaffolding() {
@@ -825,6 +939,56 @@ function update(dt) {
     crystal.vx = vt * tx + newVn * nx;
     crystal.vy = vt * ty + newVn * ny;
   }
+
+  // Switchback stone platform collision
+  for (const seg of switchbackPlatforms) {
+    const dx = seg.x2 - seg.x1;
+    const dy = seg.y2 - seg.y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const tx = dx / len;
+    const ty = dy / len;
+    const nx = -ty;
+    const ny = tx;
+
+    const relX = crystal.x - seg.x1;
+    const relY = crystal.y - seg.y1;
+    const projT = relX * tx + relY * ty;
+    const projN = relX * nx + relY * ny;
+
+    if (projT >= -crystal.radius && projT <= len + crystal.radius && projN >= -crystal.radius && projN <= seg.thickness + crystal.radius) {
+      crystal.isColliding = true;
+      const clampedT = Math.max(0, Math.min(len, projT));
+      const sign = projN < seg.thickness / 2 ? -1 : 1;
+      const targetN = sign < 0 ? -crystal.radius : seg.thickness + crystal.radius;
+
+      crystal.x = seg.x1 + clampedT * tx + targetN * nx;
+      crystal.y = seg.y1 + clampedT * ty + targetN * ny;
+
+      let vt = crystal.vx * tx + crystal.vy * ty;
+      const vn = crystal.vx * nx + crystal.vy * ny;
+      vt += crystal.gravity * ty * dt;
+      vt *= crystal.friction;
+
+      const newVn = (sign < 0 && vn > 0) || (sign > 0 && vn < 0) ? -vn * crystal.restitution : vn;
+      crystal.vx = vt * tx + newVn * nx;
+      crystal.vy = vt * ty + newVn * ny;
+    }
+  }
+
+  // Checkpoint & destination detection
+  for (const cp of checkpoints) {
+    const dx = crystal.x - cp.x;
+    const dy = crystal.y - cp.y;
+    if (dx * dx + dy * dy <= (crystal.radius + cp.radius) * (crystal.radius + cp.radius)) {
+      cp.reached = true;
+    }
+  }
+
+  const destDx = crystal.x - destination.x;
+  const destDy = crystal.y - destination.y;
+  if (destDx * destDx + destDy * destDy <= (crystal.radius + destination.radius) * (crystal.radius + destination.radius)) {
+    destination.reached = true;
+  }
 }
 
 function render() {
@@ -836,6 +1000,7 @@ function render() {
   drawMosaicDecorations();
   drawInclinometerNodes();
   drawStonePlatforms();
+  drawCheckpointsAndDestination();
   drawScaffolding();
   drawBalanceBeam();
   drawAtmosphere();
